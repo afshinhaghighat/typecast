@@ -13,6 +13,8 @@ export function useKeySounds() {
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.repeat) return;
+      // The touch input counts its own keys: Android keyboards don't send real keydowns.
+      if ((e.target as HTMLElement | null)?.dataset?.touchInput !== undefined) return;
       bumpCount();
       if ((e.target as HTMLElement | null)?.closest("input, textarea, select")) return;
       playKey(sound, volume, e.code, "down");

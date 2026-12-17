@@ -140,18 +140,17 @@ export function useTyping(opts: TypingOptions) {
     return () => window.clearInterval(id);
   }, [state.started, state.finished, finish]);
 
-  // Keyboard input.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+  /** Apply one key. Returns false when the key isn't ours, so the event can go on. */
+  const press = useCallback(
+    (key: string, mods: { alt?: boolean; ctrl?: boolean; meta?: boolean } = {}): boolean => {
       const o = optsRef.current;
       const l = live.current;
-      if (o.paused || l.finished || e.metaKey || e.ctrlKey && e.key !== "Backspace") return;
-      if (IGNORED.has(e.key)) return;
+      if (o.paused || l.finished || mods.meta || (mods.ctrl && key !== "Backspace")) return false;
+      if (IGNORED.has(key)) return false;
 
-      if (e.key === "Backspace") {
-        e.preventDefault();
-        if (o.strict || !l.typed.length) return;
-        if (e.altKey || e.ctrlKey) {
+      if (key === "Backspace") {
+        if (o.strict || !l.typed.length) return true;
+        if (mods.alt || mods.ctrl) {
           const trimmed = l.typed.replace(/[^ ]+ ?$/, "");
           l.typed = trimmed === l.typed ? l.typed.slice(0, -1) : trimmed;
         } else {
@@ -160,11 +159,10 @@ export function useTyping(opts: TypingOptions) {
         // Step back over letters that were skipped, to where the user left the word.
         while (l.typed.endsWith(SKIPPED)) l.typed = l.typed.slice(0, -1);
         setState((s) => ({ ...s, typed: l.typed, errorAt: null }));
-        return;
+        return true;
       }
 
-      if (e.key.length !== 1) return;
-      e.preventDefault();
+      if (key.length !== 1) return false;
 
       if (!l.startedAt) {
         l.startedAt = performance.now();
@@ -173,39 +171,39 @@ export function useTyping(opts: TypingOptions) {
 
       const pos = l.typed.length;
       const expected = l.target[pos] ?? "";
-      const correct = e.key === expected;
+      const correct = key === expected;
       l.strokes++;
       l.secondStrokes++;
       if (!correct) {
         l.mistakes++;
         l.secondMistakes++;
       }
-      o.onStroke?.({ expected, typed: e.key, correct });
+      o.onStroke?.({ expected, typed: key, correct });
 
       if (o.strict && !correct) {
         setState((s) => ({ ...s, errorAt: pos }));
-        return;
+        return true;
       }
 
       if (!o.strict) {
         // Extra letters past the end of a word: count the mistake, don't shift the text.
-        if (expected === " " && e.key !== " ") {
+        if (expected === " " && key !== " ") {
           setState((s) => ({ ...s, errorAt: pos }));
-          return;
+          return true;
         }
         // Space mid-word: jump to the next word, marking the rest of this one as skipped.
-        if (e.key === " " && expected !== " ") {
+        if (key === " " && expected !== " ") {
           const nextSpace = l.target.indexOf(" ", pos);
           const end = nextSpace === -1 ? l.target.length : nextSpace;
           l.typed += SKIPPED.repeat(end - pos);
           if (nextSpace !== -1) l.typed += " ";
           setState((s) => ({ ...s, typed: l.typed, errorAt: null }));
           if (!o.timeLimit && l.typed.length >= l.target.length) finish();
-          return;
+          return true;
         }
       }
 
-      l.typed += e.key;
+      l.typed += key;
 
       if (o.timeLimit && o.extend && l.target.length - l.typed.length < 60) {
         l.target = `${l.target} ${o.extend()}`;
@@ -214,12 +212,22 @@ export function useTyping(opts: TypingOptions) {
       setState((s) => ({ ...s, typed: l.typed, target: l.target, errorAt: null }));
 
       if (!o.timeLimit && l.typed.length >= l.target.length) finish();
+      return true;
+    },
+    [finish]
+  );
+
+  // Physical keyboard input. Keys typed into the touch input arrive through it instead.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.dataset?.touchInput !== undefined) return;
+      if (press(e.key, { alt: e.altKey, ctrl: e.ctrlKey, meta: e.metaKey })) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [finish]);
+  }, [press]);
 
-  return { ...state, reset };
+  return { ...state, reset, press };
 }
 
 function initial(text: string): TypingState {

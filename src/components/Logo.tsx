@@ -9,11 +9,11 @@ export function LogoMark({ size = 28 }: { size?: number }) {
   );
 }
 
-export function Logo() {
+export function Logo({ compact = false }: { compact?: boolean }) {
   return (
-    <span className="flex items-center gap-2.5">
-      <LogoMark />
-      <span className="font-extrabold text-[21px] tracking-[-0.03em]">typecast</span>
+    <span className={`flex items-center ${compact ? "gap-2" : "gap-2.5"}`}>
+      <LogoMark size={compact ? 22 : 28} />
+      <span className={`font-extrabold tracking-[-0.03em] ${compact ? "text-[17px]" : "text-[21px]"}`}>typecast</span>
     </span>
   );
 }

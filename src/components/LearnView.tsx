@@ -3,6 +3,7 @@ import { usePersistent } from "../hooks/usePersistent";
 import type { StrokeInfo } from "../hooks/useTyping";
 import { LESSONS, STAGES, starsFor } from "../lib/lessons";
 import type { RunResult } from "../lib/stats";
+import { FitWidth } from "./FitWidth";
 import { Keyboard } from "./Keyboard";
 import { type Drill, LessonRunner } from "./LessonRunner";
 
@@ -217,7 +218,9 @@ function Intro({ onStart }: { onStart: () => void }) {
         <h2 className="font-extrabold text-4xl tracking-tight">Learn to type with all 10 fingers</h2>
         <p className="mt-2 text-muted">22 short lessons, from the home row to full sentences. Each finger has its own color.</p>
       </div>
-      <Keyboard fingerColors focusChars={new Set("asdfjkl;")} />
+      <FitWidth>
+        <Keyboard fingerColors focusChars={new Set("asdfjkl;")} />
+      </FitWidth>
       <div className="grid w-full gap-3 text-left sm:grid-cols-2 lg:grid-cols-5">
         {tips.map(([title, body]) => (
           <div className="rounded-2xl bg-surface p-4 ring-1 ring-line" key={title}>

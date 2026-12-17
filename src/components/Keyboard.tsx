@@ -1,7 +1,9 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { bumpCount } from "../lib/counter";
 import { useSettings } from "../hooks/useSettings";
 import { themeVars } from "../lib/keyboard-themes";
 import { FINGER_VAR, type KeyboardStyle, type KeyDef, rowsFor, strokeFor } from "../lib/layout";
+import { playKey } from "../lib/sound";
 
 interface KeyboardProps {
   /** Next character the user should type; its key (and shift) get highlighted. */
@@ -11,6 +13,13 @@ interface KeyboardProps {
   /** Keys in focus for the current lesson; others are dimmed. */
   focusChars?: Set<string> | null;
   className?: string;
+  /**
+   * Makes the keys tappable: each tap is reported as the character it types
+   * (shift and caps lock applied), or as "Backspace", "Tab", "Escape", "Enter".
+   */
+  onKey?: (key: string) => void;
+  /** Leave out the esc/function row, to save height on phones. */
+  compact?: boolean;
 }
 
 interface Skin {
@@ -36,11 +45,13 @@ interface CapProps {
 }
 
 /** The on-screen keyboard, as a 75% mechanical board or a flat Mac-style slab. */
-export function Keyboard({ nextChar, fingerColors, focusChars, className = "" }: KeyboardProps) {
+export function Keyboard({ nextChar, fingerColors, focusChars, className = "", onKey, compact }: KeyboardProps) {
   const { keyboardStyle: style, keyboardTheme } = useSettings();
   const vars = themeVars(keyboardTheme) as React.CSSProperties | undefined;
   const skin = SKINS[style];
-  const pressed = usePressedKeys();
+  const held = usePressedKeys();
+  const touch = useTouchKeys(onKey);
+  const pressed = touch ? new Set([...held, ...touch.down]) : held;
   const stroke = nextChar ? strokeFor(nextChar) : null;
   const targets = new Set<string>();
   if (stroke) {
@@ -62,9 +73,11 @@ export function Keyboard({ nextChar, fingerColors, focusChars, className = "" }:
     />
   );
 
-  const rows = rowsFor(style).map((row, i) => {
+  const rows = rowsFor(style).slice(compact ? 1 : 0).map((row, i) => {
     const allHalf = row.every((k) => k.half);
-    const rowHeight = allHalf ? Math.round(skin.unit * 0.55) : skin.unit;
+    // Compact (phone) keys are a little flatter: wider than tall fits a landscape screen.
+    const unitH = compact ? Math.round(skin.unit * 0.8) : skin.unit;
+    const rowHeight = allHalf ? Math.round(skin.unit * 0.55) : unitH;
     const items: ReactNode[] = [];
     for (let j = 0; j < row.length; j++) {
       const key = row[j];
@@ -73,7 +86,7 @@ export function Keyboard({ nextChar, fingerColors, focusChars, className = "" }:
         const stack: KeyDef[] = [];
         while (j < row.length && row[j].half) stack.push(row[j++]);
         j--;
-        const h = (skin.unit - skin.gap) / 2;
+        const h = (unitH - skin.gap) / 2;
         items.push(
           <div className="flex flex-col" key={stack.map((k) => k.code).join("+")} style={{ gap: skin.gap }}>
             {stack.map((k) => cap(k, h))}
@@ -84,7 +97,7 @@ export function Keyboard({ nextChar, fingerColors, focusChars, className = "" }:
       }
     }
     return (
-      <div className="flex" key={i} style={{ gap: skin.gap, marginBottom: style === "mechanical" && i === 0 ? 5 : 0 }}>
+      <div className="flex" key={i} style={{ gap: skin.gap, marginBottom: style === "mechanical" && i === 0 && !compact ? 5 : 0 }}>
         {items}
       </div>
     );
@@ -94,7 +107,8 @@ export function Keyboard({ nextChar, fingerColors, focusChars, className = "" }:
     return (
       <div
         aria-hidden
-        className={`inline-flex select-none flex-col rounded-[16px] p-[10px] ${className}`}
+        className={`inline-flex select-none flex-col rounded-[16px] p-[10px] ${touch ? "touch-manipulation" : ""} ${className}`}
+        onPointerDown={touch?.onPointerDown}
         style={{
           ...vars,
           gap: skin.gap,
@@ -111,7 +125,8 @@ export function Keyboard({ nextChar, fingerColors, focusChars, className = "" }:
   return (
     <div
       aria-hidden
-      className={`inline-block select-none rounded-[20px] p-[14px] ${className}`}
+      className={`inline-block select-none rounded-[20px] p-[14px] ${touch ? "touch-manipulation" : ""} ${className}`}
+      onPointerDown={touch?.onPointerDown}
       style={{
         ...vars,
         background: "linear-gradient(180deg, var(--case-top), var(--case-bottom))",
@@ -160,6 +175,7 @@ function Keycap({ keyDef, pressed, target, fingerColors, dim, width, height }: C
   return (
     <div
       className={`relative rounded-[7px] transition-[transform,opacity] duration-[60ms] ${target ? "key-target z-10" : ""}`}
+      data-code={keyDef.code}
       style={{
         width,
         height,
@@ -209,6 +225,7 @@ function FlatKey({ keyDef, pressed, target, fingerColors, dim, width, height }: 
 
   return (
     <div
+      data-code={keyDef.code}
       className={`relative flex rounded-[6px] transition-[transform,filter,opacity] duration-[50ms] ${target ? "key-target z-10" : ""} ${
         isMod ? `items-end px-1.5 pb-1 ${isRight ? "justify-end" : "justify-start"}` : "flex-col items-center justify-center"
       }`}
@@ -233,6 +250,69 @@ function FlatKey({ keyDef, pressed, target, fingerColors, dim, width, height }: 
       {keyDef.bump && <span className="absolute bottom-[5px] left-1/2 h-[2px] w-3 -translate-x-1/2 rounded-full bg-current opacity-40" />}
     </div>
   );
+}
+
+const KEY_BY_CODE = new Map(rowsFor("mechanical").concat(rowsFor("mac")).flat().map((k) => [k.code, k]));
+const PASS_THROUGH = new Set(["Backspace", "Tab", "Escape", "Enter"]);
+
+/** Tap-to-type state: one-shot shift, caps lock, and keys lit briefly after a tap. */
+function useTouchKeys(onKey?: (key: string) => void) {
+  const { sound, muted, volume } = useSettings();
+  const [shift, setShift] = useState(false);
+  const [caps, setCaps] = useState(false);
+  const [flash, setFlash] = useState<Set<string>>(() => new Set());
+  const timers = useRef(new Map<string, number>());
+
+  useEffect(() => {
+    const t = timers.current;
+    return () => t.forEach((id) => clearTimeout(id));
+  }, []);
+
+  if (!onKey) return null;
+
+  const light = (code: string) => {
+    setFlash((s) => new Set(s).add(code));
+    clearTimeout(timers.current.get(code));
+    timers.current.set(
+      code,
+      window.setTimeout(() => {
+        setFlash((s) => {
+          const next = new Set(s);
+          next.delete(code);
+          return next;
+        });
+        playKey(sound, muted ? 0 : volume, code, "up");
+      }, 110)
+    );
+  };
+
+  const onPointerDown = (e: PointerEvent) => {
+    const code = (e.target as HTMLElement).closest<HTMLElement>("[data-code]")?.dataset.code;
+    const key = code && KEY_BY_CODE.get(code);
+    if (!key) return;
+    // Keep focus (and any open on-screen keyboard) where it is, and stop double-tap zoom.
+    e.preventDefault();
+    if (code === "ShiftLeft" || code === "ShiftRight") setShift((v) => !v);
+    else if (code === "CapsLock") setCaps((v) => !v);
+    else if (PASS_THROUGH.has(code)) onKey(code);
+    else if (key.base) {
+      const letter = /^[a-z]$/.test(key.base);
+      const upper = letter ? shift !== caps : shift;
+      onKey(upper ? key.shift : key.base);
+      setShift(false);
+    } else return;
+    bumpCount();
+    playKey(sound, muted ? 0 : volume, code, "down");
+    light(code);
+  };
+
+  const down = new Set(flash);
+  if (shift) {
+    down.add("ShiftLeft");
+    down.add("ShiftRight");
+  }
+  if (caps) down.add("CapsLock");
+  return { onPointerDown, down };
 }
 
 /** Physical keys currently held down, by KeyboardEvent.code. */

@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useSettings } from "../hooks/useSettings";
+import { useTouchDevice } from "../hooks/useTouchDevice";
 import { getCount, subscribeCount } from "../lib/counter";
 import { preloadSounds } from "../lib/sound";
 import { Logo } from "./Logo";
@@ -9,11 +10,15 @@ import { Switch } from "./Switch";
 const REPO = "https://github.com/afshinhaghighat/typecast";
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-const pill =
-  "flex h-10 items-center gap-2 rounded-full bg-surface px-4 font-semibold text-muted text-sm ring-1 ring-line transition-colors hover:text-ink";
+const pillBase = "flex items-center gap-2 rounded-full font-semibold text-sm transition-colors";
+const pillSize = (touch: boolean) => (touch ? "size-8 justify-center" : "h-10 px-4");
 
 export function Header({ settingsOpen, setSettingsOpen }: { settingsOpen: boolean; setSettingsOpen: (v: boolean) => void }) {
   const s = useSettings();
+  // Phones get small icon-only buttons in one row, to leave the screen to the text and keyboard.
+  const touch = useTouchDevice();
+  const pill = `${pillBase} ${pillSize(touch)} bg-surface text-muted ring-1 ring-line hover:text-ink`;
+  const label = touch ? "hidden" : "hidden sm:inline";
 
   // ⌘K / Ctrl+K toggles settings from anywhere.
   useEffect(() => {
@@ -28,13 +33,17 @@ export function Header({ settingsOpen, setSettingsOpen }: { settingsOpen: boolea
   }, [settingsOpen, setSettingsOpen]);
 
   return (
-    <header className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-6 py-5">
+    <header
+      className={`mx-auto flex w-full max-w-6xl items-center justify-between gap-3 ${
+        touch ? "flex-nowrap px-4 py-1.5" : "flex-wrap px-4 py-4 sm:px-6 sm:py-5 short:py-2"
+      }`}
+    >
       <a aria-label="Typecast home" href="/">
-        <Logo />
+        <Logo compact={touch} />
       </a>
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div className={`flex items-center justify-end ${touch ? "gap-1.5" : "flex-wrap gap-2"}`}>
         <div className="rounded-full bg-surface ring-1 ring-line">
-          <Switch checked={s.learn} label="Learn touch typing" onChange={(learn) => s.update({ learn })} />
+          <Switch checked={s.learn} compact={touch} label={touch ? "Learn" : "Learn touch typing"} onChange={(learn) => s.update({ learn })} />
         </div>
         <button
           aria-label={s.muted ? "Unmute key sounds" : "Mute key sounds"}
@@ -48,13 +57,13 @@ export function Header({ settingsOpen, setSettingsOpen }: { settingsOpen: boolea
           type="button"
         >
           <SpeakerIcon muted={s.muted} />
-          <span className="hidden sm:inline">Audio</span>
+          <span className={label}>Audio</span>
         </button>
         <div className="relative">
           <button aria-expanded={settingsOpen} className={pill} onClick={() => setSettingsOpen(!settingsOpen)} type="button">
             <GearIcon />
-            <span className="hidden sm:inline">Settings</span>
-            <kbd className="hidden rounded-md px-1.5 py-0.5 font-sans text-[11px] text-faint ring-1 ring-line sm:inline">
+            <span className={label}>Settings</span>
+            <kbd className={`${label} rounded-md px-1.5 py-0.5 font-sans text-[11px] text-faint ring-1 ring-line`}>
               {isMac ? "⌘K" : "Ctrl K"}
             </kbd>
           </button>
@@ -62,13 +71,13 @@ export function Header({ settingsOpen, setSettingsOpen }: { settingsOpen: boolea
         </div>
         <a
           aria-label="Typecast on GitHub"
-          className="flex h-10 items-center gap-2 rounded-full bg-ink px-4 font-semibold text-bg text-sm transition-opacity hover:opacity-85"
+          className={`${pillBase} ${pillSize(touch)} bg-ink text-bg transition-opacity hover:opacity-85`}
           href={REPO}
           rel="noopener noreferrer"
           target="_blank"
         >
           <GitHubIcon />
-          <span className="hidden sm:inline">GitHub</span>
+          <span className={touch ? "hidden" : "hidden lg:inline"}>GitHub</span>
         </a>
       </div>
     </header>

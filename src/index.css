@@ -4,6 +4,8 @@
 @import "@fontsource/ibm-plex-mono/500.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* Phones in landscape: little height, so tighten the vertical rhythm. */
+@custom-variant short (@media (max-height: 500px));
 
 @theme {
   --font-sans: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
@@ -161,10 +163,21 @@ body {
   animation: target-pulse 1.2s ease-out infinite;
 }
 
+@keyframes rotate-hint {
+  0%, 20% { transform: rotate(0deg); }
+  50%, 80% { transform: rotate(-90deg); }
+  100% { transform: rotate(0deg); }
+}
+
+.rotate-hint {
+  animation: rotate-hint 2.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .caret-idle,
   .nudge,
-  .key-target {
+  .key-target,
+  .rotate-hint {
     animation: none;
   }
 }

@@ -6,8 +6,11 @@ import { type Lesson, lessonChars, lessonText, PASS_ACCURACY, starsFor, weakKeyT
 import { playError } from "../lib/sound";
 import type { RunResult } from "../lib/stats";
 import { Hands } from "./Hands";
+import { FitWidth } from "./FitWidth";
+import { KeyboardDock } from "./KeyboardDock";
 import { Keyboard } from "./Keyboard";
 import { TextDisplay } from "./TextDisplay";
+import { useTouchDevice } from "../hooks/useTouchDevice";
 
 export type Drill = { type: "lesson"; lesson: Lesson; number: number } | { type: "weak"; keys: string[] };
 
@@ -25,6 +28,7 @@ const textFor = (d: Drill) => (d.type === "lesson" ? lessonText(d.lesson) : weak
 
 export function LessonRunner({ drill, hasNext, paused, onStroke, onComplete, onNext, onExit }: Props) {
   const settings = useSettings();
+  const touch = useTouchDevice();
   const [text, setText] = useState(() => textFor(drill));
   const [result, setResult] = useState<RunResult | null>(null);
 
@@ -45,6 +49,15 @@ export function LessonRunner({ drill, hasNext, paused, onStroke, onComplete, onN
   );
 
   const t = useTyping({ text, strict: true, paused: paused || !!result, onStroke: handleStroke, onFinish: handleFinish });
+  const { press } = t;
+  const onTap = useCallback(
+    (key: string) => {
+      if (paused) return;
+      if (key === "Escape") onExit();
+      else press(key);
+    },
+    [paused, onExit, press]
+  );
 
   const retry = useCallback(() => {
     setResult(null);
@@ -82,22 +95,33 @@ export function LessonRunner({ drill, hasNext, paused, onStroke, onComplete, onN
   const newKeys = lesson?.kind === "keys" ? [...lesson.keys] : drill.type === "weak" ? drill.keys : [];
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <button className="mb-1 font-semibold text-muted text-sm hover:text-ink" onClick={onExit} type="button">
-            ← Course {lesson && <span className="text-faint">· {lesson.stage}</span>}
-          </button>
-          <h2 className="font-extrabold text-2xl tracking-tight">{title}</h2>
-          {lesson && <p className="mt-1 max-w-xl text-muted text-sm">{lesson.tip}</p>}
-        </div>
+    <div className={`mx-auto flex w-full max-w-5xl flex-col ${touch ? "gap-2" : "gap-6"}`}>
+      <div className={`flex flex-wrap items-start justify-between ${touch ? "gap-2" : "gap-4"}`}>
+        {touch ? (
+          // Phones: back arrow and title on one line, to keep the text above the docked keyboard.
+          <div className="min-w-0">
+            <button aria-label="Back to the course" className="flex items-baseline gap-2 text-left" onClick={onExit} type="button">
+              <span className="font-semibold text-muted">←</span>
+              <h2 className="font-extrabold text-base tracking-tight">{title}</h2>
+            </button>
+            {lesson && <p className="mt-0.5 max-w-xl text-muted text-xs short:hidden">{lesson.tip}</p>}
+          </div>
+        ) : (
+          <div>
+            <button className="mb-1 font-semibold text-muted text-sm hover:text-ink" onClick={onExit} type="button">
+              ← Course {lesson && <span className="text-faint">· {lesson.stage}</span>}
+            </button>
+            <h2 className="font-extrabold text-2xl tracking-tight">{title}</h2>
+            {lesson && <p className="mt-1 max-w-xl text-muted text-sm">{lesson.tip}</p>}
+          </div>
+        )}
         {newKeys.length > 0 && (
-          <div className="flex gap-2">
+          <div className={`flex gap-2 ${touch ? "short:hidden" : ""}`}>
             {newKeys.map((c) => {
               const s = strokeFor(c);
               return (
-                <div className="rounded-2xl bg-surface px-3 py-2 text-center ring-1 ring-line" key={c}>
-                  <div className="font-bold font-mono text-xl">{c.toUpperCase()}</div>
+                <div className={`rounded-2xl bg-surface text-center ring-1 ring-line ${touch ? "px-2.5 py-1" : "px-3 py-2"}`} key={c}>
+                  <div className={`font-bold font-mono ${touch ? "text-base" : "text-xl"}`}>{c.toUpperCase()}</div>
                   <div className="text-[11px] text-muted">{s ? FINGER_NAMES[s.key.finger] : ""}</div>
                 </div>
               );
@@ -110,23 +134,46 @@ export function LessonRunner({ drill, hasNext, paused, onStroke, onComplete, onN
         <LessonResult lesson={lesson} result={result} stars={stars} hasNext={hasNext} onNext={onNext} onRetry={retry} onExit={onExit} />
       ) : (
         <>
-          <div className="rounded-3xl bg-surface px-7 py-6 shadow-sm ring-1 ring-line">
-            <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-sunken">
+          <div className={touch ? "" : "rounded-3xl bg-surface px-5 py-5 shadow-sm ring-1 ring-line sm:px-7 sm:py-6"}>
+            <div className={`overflow-hidden rounded-full bg-sunken ${touch ? "mb-1.5 h-1" : "mb-4 h-1.5"}`}>
               <div className="h-full rounded-full bg-accent transition-[width] duration-150" style={{ width: `${progress * 100}%` }} />
             </div>
-            <TextDisplay errorAt={t.errorAt} lines={2} size="lg" target={t.target} typed={t.typed} typing={t.started} />
-            <div className="mt-3 flex justify-between font-semibold text-faint text-xs">
-              <span>{t.started ? `${Math.round(t.liveWpm)} wpm` : "Fingers on the home row, then start typing. Mistakes must be fixed before you move on."}</span>
-              <span>Esc to leave</span>
+            <div className="relative">
+              <TextDisplay errorAt={t.errorAt} lines={2} size={touch ? "sm" : "lg"} target={t.target} typed={t.typed} typing={t.started} />
+            </div>
+            <div className={`flex justify-between font-semibold text-faint text-xs ${touch ? "mt-1" : "mt-3"}`}>
+              <span>
+                {t.started
+                  ? `${Math.round(t.liveWpm)} wpm`
+                  : touch
+                    ? "Tap the keys below. Mistakes must be fixed before you move on."
+                    : "Fingers on the home row, then start typing. Mistakes must be fixed before you move on."}
+              </span>
+              {!touch && <span>Esc to leave</span>}
             </div>
           </div>
-          <p className="rounded-2xl bg-surface p-4 text-center text-muted text-sm ring-1 ring-line md:hidden">
-            Touch typing lessons work best with a physical keyboard on a larger screen.
-          </p>
-          <div className="hidden flex-col items-center gap-6 md:flex">
-            <Keyboard fingerColors focusChars={focus} nextChar={next} />
-            <Hands active={stroke?.key.finger ?? null} shiftFinger={stroke?.shiftKey?.finger ?? null} />
-          </div>
+          {touch ? (
+            <>
+              {/* Phones: hands only where there's height for them; the keyboard docks at the bottom. */}
+              <div className="short:hidden">
+                <FitWidth>
+                  <Hands active={stroke?.key.finger ?? null} shiftFinger={stroke?.shiftKey?.finger ?? null} />
+                </FitWidth>
+              </div>
+              <KeyboardDock>
+                <Keyboard compact fingerColors focusChars={focus} nextChar={next} onKey={onTap} />
+              </KeyboardDock>
+            </>
+          ) : (
+            <div className="flex flex-col items-center gap-6">
+              <FitWidth>
+                <Keyboard fingerColors focusChars={focus} nextChar={next} />
+              </FitWidth>
+              <FitWidth>
+                <Hands active={stroke?.key.finger ?? null} shiftFinger={stroke?.shiftKey?.finger ?? null} />
+              </FitWidth>
+            </div>
+          )}
         </>
       )}
     </div>

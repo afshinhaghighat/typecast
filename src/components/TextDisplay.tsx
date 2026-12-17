@@ -9,7 +9,8 @@ interface TextDisplayProps {
   errorAt?: number | null;
   /** Number of visible lines. */
   lines?: number;
-  size?: "md" | "lg";
+  /** sm: a compact guide line, for phones where the keyboard takes the room. */
+  size?: "sm" | "md" | "lg";
 }
 
 export function TextDisplay({ target, typed, typing, errorAt, lines = 3, size = "md" }: TextDisplayProps) {
@@ -43,13 +44,14 @@ export function TextDisplay({ target, typed, typing, errorAt, lines = 3, size = 
     setOffset(Math.max(0, y - (lines > 1 ? lineH : 0)));
   }, [pos, target, lines]);
 
-  const text = size === "lg" ? "text-[30px] leading-[1.6]" : "text-[26px] leading-[1.65]";
+  const LEADING = { sm: 1.55, md: 1.65, lg: 1.6 };
+  const text = { sm: "text-[17px] leading-[1.55]", md: "text-[26px] leading-[1.65]", lg: "text-[30px] leading-[1.6]" }[size];
 
   return (
     <div
       className={`relative overflow-hidden font-mono ${text}`}
       ref={boxRef}
-      style={{ height: `${lines * (size === "lg" ? 1.6 : 1.65)}em` }}
+      style={{ height: `${lines * LEADING[size]}em` }}
     >
       <div className="relative transition-transform duration-200 ease-out" style={{ transform: `translateY(${-offset}px)` }}>
         {words.map((w) => (
